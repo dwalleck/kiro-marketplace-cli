@@ -46,6 +46,7 @@ export const TOOLS_CATALOG: readonly Tool[] = Object.freeze([
   { name: "report_issue",  category: "Meta",          summary: "File a GitHub issue with context" },
 ]) as readonly Tool[];
 
+
 /**
  * Render the by-category grid in this fixed visual order. Anchored as a
  * separate constant (rather than derived from `TOOLS_CATALOG`) so the
@@ -63,3 +64,37 @@ export const CATEGORY_ORDER: readonly ToolCategory[] = Object.freeze([
   "Reasoning",
   "Meta",
 ]) as readonly ToolCategory[];
+
+export type ToolCatalogGroup = {
+  readonly label: ToolCategory | "Unknown";
+  readonly tools: readonly Pick<Tool, "name" | "summary">[];
+};
+
+const catalogGroups: readonly ToolCatalogGroup[] = CATEGORY_ORDER.map(
+  (label) => ({
+    label,
+    tools: TOOLS_CATALOG.filter((tool) => tool.category === label),
+  }),
+);
+
+/**
+ * Build the native-tool grid, preserving enabled tools absent from the
+ * static catalog in a final Unknown group. The caller supplies only the
+ * native partition, so external MCP names never enter the grid.
+ */
+export function buildToolGroups(
+  nativeTools: readonly string[],
+): readonly ToolCatalogGroup[] {
+  const unknownTools = nativeTools
+    .filter(
+      (name) => !TOOLS_CATALOG.some((tool) => tool.name === name),
+    )
+    .map((name) => ({
+      name,
+      summary: "Not listed in this Control Center tool catalog",
+    }));
+
+  return unknownTools.length === 0
+    ? catalogGroups
+    : [...catalogGroups, { label: "Unknown", tools: unknownTools }];
+}

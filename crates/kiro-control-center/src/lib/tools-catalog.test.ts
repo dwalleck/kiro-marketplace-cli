@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   CATEGORY_ORDER,
+  buildToolGroups,
   type Tool,
   type ToolCategory,
   TOOLS_CATALOG,
@@ -116,5 +117,46 @@ describe("CATEGORY_ORDER", () => {
   test("has the same length as the unique-category count", () => {
     const unique = new Set<ToolCategory>(TOOLS_CATALOG.map((t) => t.category));
     expect(CATEGORY_ORDER).toHaveLength(unique.size);
+  });
+});
+
+describe("buildToolGroups", () => {
+  test("appends one Unknown group for enabled native names absent from the catalog", () => {
+    const enabled = Object.freeze([
+      "fs_read",
+      "future_native",
+      "grep",
+      "another_future_tool",
+    ]);
+
+    const groups = buildToolGroups(enabled);
+    expect(groups.slice(0, -1).map((group) => group.label)).toEqual(
+      CATEGORY_ORDER,
+    );
+    expect(groups[groups.length - 1]).toEqual({
+      label: "Unknown",
+      tools: [
+        {
+          name: "future_native",
+          summary: "Not listed in this Control Center tool catalog",
+        },
+        {
+          name: "another_future_tool",
+          summary: "Not listed in this Control Center tool catalog",
+        },
+      ],
+    });
+    expect(enabled).toEqual([
+      "fs_read",
+      "future_native",
+      "grep",
+      "another_future_tool",
+    ]);
+  });
+
+  test("omits the Unknown group when every enabled native tool is cataloged", () => {
+    expect(buildToolGroups(["fs_read", "grep"]).map((group) => group.label)).toEqual(
+      CATEGORY_ORDER,
+    );
   });
 });

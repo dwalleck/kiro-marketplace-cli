@@ -1,25 +1,12 @@
 <script lang="ts">
-  // Tools section of the agent editor (slice S5). Composes three
-  // sub-regions per design § 5 of design_handoff_agents/README.md
-  // (screenshot 04-tools.png):
+  // The Tools section composes the auto-allowed picker, native-tool
+  // catalog, and external MCP tools. AgentEditor owns the draft; this
+  // panel applies pure reducers and emits the complete updated slice.
   //
-  //   1. AllowedToolsList    — auto-allowed picker (top)
-  //   2. By-category grid    — native tool checkboxes + alias input
-  //   3. External (MCP) list — @-prefixed entries with +Add form
-  //
-  // The panel is the integration point between the pure-logic
-  // reducers in `$lib/tool-state` and the React-ported visual layout.
-  // It does not own the draft state — the AgentEditor parent owns
-  // it. The panel reads `draft` via props and emits the full updated
-  // draft via `onChange(next)`.
-  //
-  // Cross-section cleanup invariant (claim C2): toggling a native
-  // tool off via toggleTool scrubs the name from tools[],
-  // allowedTools[], AND toolAliases{} together. The External (MCP)
-  // remove path uses the same `toggleTool` reducer — the aliases
-  // scrub is a no-op for external tools (no alias UI for them) but
-  // the allowedTools scrub matches the React reference's inline
-  // cascade at AgentEditor.jsx:326-329.
+  // Disabling any tool routes through toggleTool so visibility,
+  // auto-allow, and alias state are scrubbed together. Native tools
+  // absent from the static catalog remain visible in an Unknown group,
+  // allowing agents written by newer Kiro versions to be edited safely.
 
   import AllowedToolsList from "./AllowedToolsList.svelte";
   import {
@@ -33,7 +20,10 @@
     toggleTool,
     type ToolsDraft,
   } from "$lib/tool-state";
-  import { CATEGORY_ORDER, TOOLS_CATALOG, type ToolCategory } from "$lib/tools-catalog";
+  import {
+    buildToolGroups,
+    TOOLS_CATALOG,
+  } from "$lib/tools-catalog";
 
   type Props = {
     draft: ToolsDraft;
@@ -47,7 +37,9 @@
   let externalDraft = $state("");
   let externalError = $state<string | null>(null);
 
-  let externalTools = $derived(partitionTools(draft.tools).external);
+  let partitionedTools = $derived(partitionTools(draft.tools));
+  let externalTools = $derived(partitionedTools.external);
+  let toolGroups = $derived(buildToolGroups(partitionedTools.native));
 
   // The by-category grid renders TOOLS_CATALOG, not draft.tools — so
   // a user can see and check on a tool they haven't enabled yet. The
@@ -58,10 +50,6 @@
 
   function isAllowed(name: string): boolean {
     return draft.allowedTools.includes(name);
-  }
-
-  function toolsInCategory(cat: ToolCategory) {
-    return TOOLS_CATALOG.filter((t) => t.category === cat);
   }
 
   function handleToggleTool(name: string): void {
@@ -76,10 +64,8 @@
     onChange(removeAllowed(draft, name));
   }
 
-  // The External (MCP) remove behavior matches the React reference's
-  // inline cascade (AgentEditor.jsx:326-329): scrub from tools[] AND
-  // allowedTools[]. toggleTool already does this (plus the
-  // toolAliases scrub, which is a harmless no-op for external tools).
+  // Removing an external tool has the same cascade semantics as
+  // disabling a native tool.
   function handleRemoveExternal(name: string): void {
     onChange(toggleTool(draft, name));
   }
@@ -95,15 +81,8 @@
     externalError = null;
   }
 
-  // `AddExternalReason` is imported from `$lib/tool-state` (its single
-  // source of truth) rather than re-declared here. Two compile-time
-  // safety nets fire when a fourth reason is added in tool-state.ts:
-  //   1. The call `formatExternalError(result.reason)` would pass a
-  //      widened union into the narrow parameter — fails at the call
-  //      site (line above).
-  //   2. The `default: _exhaustive: never` arm below is the local
-  //      backup: if the parameter type were ever loosened, the switch
-  //      itself would fail to compile.
+  // Keep user-facing failures exhaustive when the reducer grows a
+  // new reason.
   function formatExternalError(reason: AddExternalReason): string {
     switch (reason) {
       case "empty":
@@ -152,17 +131,19 @@
       </p>
     </div>
 
-    {#each CATEGORY_ORDER as cat (cat)}
-      {@const inCat = toolsInCategory(cat)}
-      {#if inCat.length > 0}
-        <div class="flex flex-col gap-2">
+    {#each toolGroups as group (group.label)}
+      {#if group.tools.length > 0}
+        <section
+          class="flex flex-col gap-2"
+          aria-label={`${group.label} tools`}
+        >
           <div
             class="text-[10px] font-semibold uppercase tracking-wide text-kiro-subtle"
           >
-            {cat}
+            {group.label}
           </div>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {#each inCat as t (t.name)}
+            {#each group.tools as t (t.name)}
               {@const on = isEnabled(t.name)}
               {@const allowed = isAllowed(t.name)}
               {@const aliasVal = draft.toolAliases[t.name] ?? ""}
@@ -215,7 +196,7 @@
               </div>
             {/each}
           </div>
-        </div>
+        </section>
       {/if}
     {/each}
   </section>
